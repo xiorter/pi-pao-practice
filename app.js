@@ -2036,34 +2036,53 @@
                         // never tracked digit-by-digit) intentionally does
                         // NOT credit the extra length: it's being displayed,
                         // not freshly typed.
+                        //
+                        // Crucially, this only truncates dailyCreditedFlags
+                        // (on shrink) or leaves it untouched (on grow) rather
+                        // than wiping it outright — a skip-load very often
+                        // still contains a prefix that was genuinely typed
+                        // and credited earlier in the same review pass (e.g.
+                        // reloading the same in-progress block), and wiping
+                        // the flags for that prefix meant a later backspace
+                        // into it couldn't find anything to revoke, so a
+                        // subsequent retype credited those digits a second
+                        // time.
                         if (
                             sequenceStartIndex === dailyCreditedSeqStart &&
-                            dailyCreditedDate === srsToday() &&
-                            val.length < dailyCreditedMaxLength
+                            dailyCreditedDate === srsToday()
                         ) {
-                            let _skipRevoked = 0;
-                            for (
-                                let _sri = val.length;
-                                _sri < dailyCreditedMaxLength;
-                                _sri++
-                            ) {
-                                if (dailyCreditedFlags[_sri]) _skipRevoked++;
+                            if (val.length < dailyCreditedMaxLength) {
+                                let _skipRevoked = 0;
+                                for (
+                                    let _sri = val.length;
+                                    _sri < dailyCreditedMaxLength;
+                                    _sri++
+                                ) {
+                                    if (dailyCreditedFlags[_sri]) _skipRevoked++;
+                                }
+                                if (_skipRevoked > 0) {
+                                    const _todaySkip = srsToday();
+                                    dailyStats[_todaySkip] = Math.max(
+                                        0,
+                                        (dailyStats[_todaySkip] || 0) - _skipRevoked,
+                                    );
+                                    dailyCreditedAmount = Math.max(
+                                        0,
+                                        dailyCreditedAmount - _skipRevoked,
+                                    );
+                                }
+                                dailyCreditedFlags.length = val.length;
                             }
-                            if (_skipRevoked > 0) {
-                                const _todaySkip = srsToday();
-                                dailyStats[_todaySkip] = Math.max(
-                                    0,
-                                    (dailyStats[_todaySkip] || 0) - _skipRevoked,
-                                );
-                                dailyCreditedAmount = Math.max(
-                                    0,
-                                    dailyCreditedAmount - _skipRevoked,
-                                );
-                            }
+                            // val.length >= dailyCreditedMaxLength: keep the
+                            // existing flags as-is; the newly-visible range
+                            // is simply left unflagged (not credited).
+                        } else {
+                            // Different sequence, or the date rolled over —
+                            // nothing meaningful to preserve.
+                            dailyCreditedFlags = [];
                         }
                         dailyCreditedSeqStart = sequenceStartIndex;
                         dailyCreditedMaxLength = val.length;
-                        dailyCreditedFlags = [];
                         dailyCreditedDate = srsToday();
                         updateGoalBarOnly();
                         return;
