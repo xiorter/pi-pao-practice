@@ -504,6 +504,16 @@
                 // session leave this false, since being told the PAO for
                 // where you just jumped to is useful there.
                 let _suppressSkipToast = false;
+                // Set right before a skip-load to tell the credit-sync
+                // logic whether this load is resuming the block the user
+                // was ALREADY on (true — a shrink here means an incomplete
+                // tail is being discarded, so revoking its credit is
+                // correct) versus switching to a DIFFERENT block via the
+                // checklist (false — a shorter val.length here just means
+                // the other block happens to sit earlier in pi; nothing
+                // was deleted, so nothing should be revoked, no matter
+                // which direction the jump goes).
+                let _skipLoadAllowRevoke = true;
                 let _progressCounted = {}; // { blockNum: { chunkStartPos: true } } — progress counted this pass
                 // Furthest chunk-start position ever GENUINELY completed (typed
                 // in full and correct), updated at the same guarded point as
@@ -2025,33 +2035,50 @@
                         // Sync daily credit state so the loaded digits aren't
                         // credited as new typing on the next keystroke.
                         //
-                        // If this skip-load is SHORTER than what's already
-                        // credited today (e.g. a checklist click resumes
-                        // before an incomplete chunk that already had a few
-                        // digits typed and credited), revoke credit for
-                        // exactly the flagged positions being dropped — same
-                        // as an ordinary backspace — so retyping them later
-                        // doesn't double-credit. Growing (restoring a saved
-                        // session, or jumping forward past content that was
-                        // never tracked digit-by-digit) intentionally does
-                        // NOT credit the extra length: it's being displayed,
-                        // not freshly typed.
+                        // Two very different situations reach this branch,
+                        // and they need opposite handling:
                         //
-                        // Crucially, this only truncates dailyCreditedFlags
-                        // (on shrink) or leaves it untouched (on grow) rather
-                        // than wiping it outright — a skip-load very often
-                        // still contains a prefix that was genuinely typed
-                        // and credited earlier in the same review pass (e.g.
-                        // reloading the same in-progress block), and wiping
-                        // the flags for that prefix meant a later backspace
-                        // into it couldn't find anything to revoke, so a
-                        // subsequent retype credited those digits a second
-                        // time.
+                        // (1) Resuming the SAME block you're already
+                        // reviewing, to discard an incomplete tail chunk
+                        // (_skipLoadAllowRevoke = true). Here a shorter
+                        // val.length genuinely means "these digits are being
+                        // thrown away" — same as a backspace — so revoke
+                        // credit for exactly the flagged positions dropped,
+                        // and truncate dailyCreditedFlags to match, so a
+                        // later retype doesn't double-credit.
+                        //
+                        // (2) Jumping to a DIFFERENT block via the checklist
+                        // (_skipLoadAllowRevoke = false). Every block sits at
+                        // its own distinct, non-overlapping range of
+                        // absolute positions, so a shorter val.length here
+                        // just means the other block happens to sit earlier
+                        // in pi — nothing was deleted. Revoking here would
+                        // incorrectly wipe out real progress from whatever
+                        // block the user is navigating AWAY from. Leave
+                        // dailyStats and dailyCreditedFlags completely
+                        // untouched; only the watermark
+                        // (dailyCreditedMaxLength) needs to move, so typing
+                        // forward from the new position is credited fresh.
+                        // Since each block's target is always computed from
+                        // its own blockProgress (itself gated on full-chunk
+                        // completion), future typing naturally lands past
+                        // exactly what's already been credited for THAT
+                        // block, regardless of what the flags array holds
+                        // for some other block's positions elsewhere.
+                        //
+                        // Growing (restoring a saved session, or moving
+                        // forward past content never tracked digit-by-digit)
+                        // intentionally never credits the extra length
+                        // either way: it's being displayed, not freshly
+                        // typed.
                         if (
                             sequenceStartIndex === dailyCreditedSeqStart &&
                             dailyCreditedDate === srsToday()
                         ) {
-                            if (val.length < dailyCreditedMaxLength) {
+                            if (
+                                _skipLoadAllowRevoke &&
+                                val.length < dailyCreditedMaxLength
+                            ) {
                                 let _skipRevoked = 0;
                                 for (
                                     let _sri = val.length;
@@ -2073,9 +2100,9 @@
                                 }
                                 dailyCreditedFlags.length = val.length;
                             }
-                            // val.length >= dailyCreditedMaxLength: keep the
-                            // existing flags as-is; the newly-visible range
-                            // is simply left unflagged (not credited).
+                            // Otherwise — cross-block navigation in either
+                            // direction, or growing within the same block —
+                            // leave dailyStats and dailyCreditedFlags as-is.
                         } else {
                             // Different sequence, or the date rolled over —
                             // nothing meaningful to preserve.
@@ -2084,10 +2111,12 @@
                         dailyCreditedSeqStart = sequenceStartIndex;
                         dailyCreditedMaxLength = val.length;
                         dailyCreditedDate = srsToday();
+                        _skipLoadAllowRevoke = true; // reset for the next skip-load
                         updateGoalBarOnly();
                         return;
                     }
                     _hintPos = 0; // first non-skip event clears hint override
+
 
                     // Guard against the sync cascading event (same length).
                     // Backspace and typing pass through; only the exact same
@@ -4537,6 +4566,7 @@
                             const bn = item.dataset.block;
                             if (bn) {
                                 const n = parseInt(bn);
+                                _skipLoadAllowRevoke = _sessionBlock === n;
                                 _sessionBlock = n;
                                 _progressCounted[n] = {};
                                 // Jump to block start + today's progress
@@ -4572,6 +4602,7 @@
                                  const { start: _frStart } = blockRange(frontier);
                                  const _frTypedHere = blockProgress[frontier] || 0;
                                  const target = snapToGroupStart(_frStart + _frTypedHere);
+                                 _skipLoadAllowRevoke = _sessionBlock === frontier;
                                  _sessionBlock = frontier;
                                  _progressCounted[frontier] = {};
                                  piInput.value = PI_DIGITS.substr(0, target);
