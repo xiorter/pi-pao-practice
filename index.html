@@ -299,6 +299,39 @@
                                 block</label
                             >
                         </div>
+                        <div
+                            class="setting-row"
+                            style="align-items: center; gap: 10px"
+                        >
+                            <label
+                                for="checklistOrder"
+                                style="
+                                    white-space: nowrap;
+                                    font-size: 0.9rem;
+                                    color: #555;
+                                "
+                                >Checklist order:</label
+                            >
+                            <select
+                                id="checklistOrder"
+                                style="
+                                    flex: 1;
+                                    padding: 5px;
+                                    border: 1px solid #ccc;
+                                    border-radius: 4px;
+                                "
+                            >
+                                <option value="relative">
+                                    Relative overdueness (grouped)
+                                </option>
+                                <option value="overdue">
+                                    Most overdue (grouped)
+                                </option>
+                                <option value="order">
+                                    In block order (1, 2, 3…)
+                                </option>
+                            </select>
+                        </div>
                     </fieldset>
 
                     <fieldset>

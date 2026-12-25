@@ -29,6 +29,8 @@ import {
     statsAddDays,
     computeBlockSeverityReschedule,
     getWeakSpotPositions,
+    sortDueBlocks,
+    pickNextDueBlock,
     computeSm2CardUpdate,
     computeCurrentStreak as _computeCurrentStreak,
     computeLongestStreak as _computeLongestStreak,
@@ -116,6 +118,7 @@ const outputRenderer = createOutputRenderer();
                 let goalBarPosition = "top"; // "top" | "bottom"
                 let goalBarHidden = false;
                 let autoLoadReviews = true; // load next due block after a review completes
+                let checklistOrder = "relative"; // "relative" | "overdue" | "order"
                 let heatmapViewYear = new Date().getFullYear();
                 let heatmapMode = "digits"; // always digits
                 let piCoverageMode = "due"; // "due" or "ease"
@@ -1003,6 +1006,7 @@ const outputRenderer = createOutputRenderer();
                         goalBarPosition = s.goalBarPosition || "top";
                         goalBarHidden = s.goalBarHidden ?? false;
                         autoLoadReviews = s.autoLoadReviews ?? true;
+                        checklistOrder = s.checklistOrder || "relative";
                         dayOffsetHours = s.dayOffsetHours ?? 4;
                         srsRawMode = s.srsRawMode ?? false;
                         isReviewMode = s.isReviewMode ?? false;
@@ -1134,6 +1138,8 @@ const outputRenderer = createOutputRenderer();
                                 goalBarHidden;
                         const _alrEl = document.getElementById("autoLoadReviews");
                         if (_alrEl) _alrEl.checked = autoLoadReviews;
+                        const _cloEl = document.getElementById("checklistOrder");
+                        if (_cloEl) _cloEl.value = checklistOrder;
                         const dslider =
                             document.getElementById("dayOffsetSlider");
                         if (dslider) {
@@ -1357,6 +1363,10 @@ const outputRenderer = createOutputRenderer();
                     autoLoadReviews =
                         document.getElementById("autoLoadReviews")?.checked ??
                         true;
+                    checklistOrder =
+                        document.getElementById("checklistOrder")?.value ||
+                        checklistOrder ||
+                        "relative";
                     applyGoalBarSettings();
                     currentBackgroundColor =
                         document.getElementById("colorPicker").value;
@@ -1453,6 +1463,7 @@ const outputRenderer = createOutputRenderer();
                         goalBarPosition,
                         goalBarHidden,
                         autoLoadReviews,
+                        checklistOrder,
                         dayOffsetHours,
                         srsRawMode,
                         practiceIndex,
@@ -3994,14 +4005,12 @@ const outputRenderer = createOutputRenderer();
                         saveSettings();
                     }
 
-                    // Collect due blocks
-                    const due = [];
-                    for (const bnStr in studyBlockData) {
-                        const bn = parseInt(bnStr);
-                        const bd = studyBlockData[bn];
-                        if (bd.dueDate <= today) due.push(bn);
-                    }
-                    due.sort((a, b) => a - b);
+                    // Collect due blocks in the configured checklist order
+                    const due = sortDueBlocks(
+                        studyBlockData,
+                        today,
+                        checklistOrder,
+                    );
                     // Find frontier block
                     let max = -1;
                     for (const bnStr in studyBlockData)
@@ -4147,16 +4156,12 @@ const outputRenderer = createOutputRenderer();
                 // just completed), so auto-load continues down the checklist
                 // rather than always jumping to the top block. Returns null if none.
                 function findNextDueBlock(fromBn) {
-                    const today = srsToday();
-                    let best = null;
-                    for (const bnStr in studyBlockData) {
-                        const bn = parseInt(bnStr);
-                        const bd = studyBlockData[bn];
-                        if (bd.dueDate <= today && bn > fromBn) {
-                            if (best === null || bn < best) best = bn;
-                        }
-                    }
-                    return best;
+                    return pickNextDueBlock(
+                        studyBlockData,
+                        srsToday(),
+                        fromBn,
+                        checklistOrder,
+                    );
                 }
 
                 // Lightweight goal-bar update used during typing — updates progress bar
@@ -5444,6 +5449,18 @@ const outputRenderer = createOutputRenderer();
                         imagesModal.style.display = "block";
                         displayList(true);
                     };
+
+                    // Checklist order selector
+                    const checklistOrderEl =
+                        document.getElementById("checklistOrder");
+                    if (checklistOrderEl) {
+                        checklistOrderEl.addEventListener("change", () => {
+                            checklistOrder =
+                                checklistOrderEl.value || "relative";
+                            saveSettings(true);
+                            renderChecklist();
+                        });
+                    }
 
                     // Weak spots filter in List modal
                     const weakSpotsFilterBtn =

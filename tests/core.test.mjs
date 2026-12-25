@@ -21,6 +21,8 @@ import {
     statsAddDays,
     computeBlockSeverityReschedule,
     getWeakSpotPositions,
+    sortDueBlocks,
+    pickNextDueBlock,
     computeSm2CardUpdate,
     computeCurrentStreak,
     computeLongestStreak,
@@ -172,6 +174,35 @@ test("getWeakSpotPositions returns lapsed chunks sorted by most lapses", () => {
         { pos: 6, lapses: 2 },
         { pos: 18, lapses: 2 },
     ]);
+});
+
+test("sortDueBlocks supports order, overdue (grouped), and relative (grouped)", () => {
+    const today = "2026-06-20";
+    const blocks = {
+        // Mature early blocks, 6 days overdue (rel = 7/60 = 0.117)
+        0: { dueDate: "2026-06-14", interval: 60 },
+        1: { dueDate: "2026-06-14", interval: 60 },
+        // Mid block, 15 days overdue (rel = 16/30 = 0.533)
+        10: { dueDate: "2026-06-05", interval: 30 },
+        // Adjacent newer blocks, 4 days overdue with short interval (rel = 5/2 = 2.5 & 5/3 = 1.67)
+        20: { dueDate: "2026-06-16", interval: 2 },
+        21: { dueDate: "2026-06-16", interval: 3 },
+        // Immediate neighbour of 21, but mature & barely due -> should NOT get dragged into [20, 21]
+        22: { dueDate: "2026-06-20", interval: 40 },
+        // Future block (not due)
+        30: { dueDate: "2026-06-25", interval: 10 },
+    };
+
+    assert.deepEqual(sortDueBlocks(blocks, today, "order"), [0, 1, 10, 20, 21, 22]);
+    assert.deepEqual(sortDueBlocks(blocks, today, "overdue"), [10, 0, 1, 20, 21, 22]);
+    assert.deepEqual(sortDueBlocks(blocks, today, "relative"), [20, 21, 10, 0, 1, 22]);
+
+    // Completing block 20 (now rescheduled to future) should auto-load neighbour 21 next
+    const after20 = { ...blocks, 20: { dueDate: "2026-06-22", interval: 2 } };
+    assert.equal(pickNextDueBlock(after20, today, 20, "relative"), 21);
+    // Completing block 21 should move to next most urgent block (10)
+    const after21 = { ...after20, 21: { dueDate: "2026-06-24", interval: 4 } };
+    assert.equal(pickNextDueBlock(after21, today, 21, "relative"), 10);
 });
 
 test("SM-2 card rating respects review-ahead cap", () => {

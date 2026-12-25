@@ -107,6 +107,112 @@ export function getWeakSpotPositions(srsData = {}) {
         .sort((a, b) => b.lapses - a.lapses || a.pos - b.pos);
 }
 
+function diffDays(earlierIso, laterIso) {
+    const a = new Date(earlierIso + "T00:00:00");
+    const b = new Date(laterIso + "T00:00:00");
+    return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+/**
+ * Sort due study blocks for the checklist.
+ * Modes:
+ *   "order"    — ascending block number (1, 2, 3…)
+ *   "overdue"  — most days overdue first, grouping neighbouring blocks due within 2 days of each other
+ *   "relative" — highest relative overdueness ((daysOverdue + 1) / interval) first,
+ *                grouping neighbouring blocks in a similar urgency band
+ */
+export function sortDueBlocks(studyBlockData = {}, todayStr, mode = "relative") {
+    const due = [];
+    for (const bnStr in studyBlockData) {
+        const bn = parseInt(bnStr, 10);
+        const bd = studyBlockData[bnStr];
+        if (bd && bd.dueDate <= todayStr) due.push(bn);
+    }
+    due.sort((a, b) => a - b);
+    if (mode === "order" || due.length <= 1) return due;
+
+    const metrics = new Map();
+    for (const bn of due) {
+        const bd = studyBlockData[bn];
+        const daysOverdue = diffDays(bd.dueDate, todayStr);
+        const interval = Math.max(1, bd.interval || 1);
+        const rel = (daysOverdue + 1) / interval;
+        metrics.set(bn, { daysOverdue, rel, dueDate: bd.dueDate });
+    }
+
+    // Partition into contiguous runs of similarly urgent neighbours so a giant
+    // backlog doesn't collapse into one [1..N] run, while genuine adjacent
+    // blocks still stay together for continuous palace walkthroughs.
+    const runs = [];
+    let currentRun = [due[0]];
+    for (let i = 1; i < due.length; i++) {
+        const prev = due[i - 1];
+        const curr = due[i];
+        const mPrev = metrics.get(prev);
+        const mCurr = metrics.get(curr);
+        const isNeighbour = curr === prev + 1;
+        const closeInDays = Math.abs(mCurr.daysOverdue - mPrev.daysOverdue) <= 2;
+        const closeInRel =
+            mode !== "relative" ||
+            Math.max(mCurr.rel, mPrev.rel) / Math.max(0.0001, Math.min(mCurr.rel, mPrev.rel)) <= 2.5;
+
+        if (isNeighbour && closeInDays && closeInRel) {
+            currentRun.push(curr);
+        } else {
+            runs.push(currentRun);
+            currentRun = [curr];
+        }
+    }
+    runs.push(currentRun);
+
+    const scoreRun = (run) => {
+        let bestPrimary = -1;
+        let maxOverdue = -1;
+        for (const bn of run) {
+            const m = metrics.get(bn);
+            const p = mode === "relative" ? m.rel : m.daysOverdue;
+            if (p > bestPrimary) bestPrimary = p;
+            if (m.daysOverdue > maxOverdue) maxOverdue = m.daysOverdue;
+        }
+        return { bestPrimary, maxOverdue, startBn: run[0] };
+    };
+
+    runs.sort((a, b) => {
+        const sa = scoreRun(a);
+        const sb = scoreRun(b);
+        if (sb.bestPrimary !== sa.bestPrimary) return sb.bestPrimary - sa.bestPrimary;
+        if (sb.maxOverdue !== sa.maxOverdue) return sb.maxOverdue - sa.maxOverdue;
+        return sa.startBn - sb.startBn;
+    });
+
+    return runs.flat();
+}
+
+/**
+ * Pick the next due block to auto-load after completing `fromBn`, following the
+ * active checklist sort order (and keeping neighbouring runs intact).
+ */
+export function pickNextDueBlock(studyBlockData = {}, todayStr, fromBn, mode = "relative") {
+    const sorted = sortDueBlocks(studyBlockData, todayStr, mode);
+    if (!sorted.length) return null;
+
+    const idx = sorted.indexOf(fromBn);
+    if (idx !== -1) {
+        if (sorted.length === 1) return null;
+        return sorted[(idx + 1) % sorted.length];
+    }
+
+    // `fromBn` was just finished (no longer due). If its immediate neighbour
+    // `fromBn + 1` is still due and in the checklist, continue straight into it
+    // only in "order" mode or if it's already at the top; otherwise follow the
+    // top of the sorted checklist.
+    if (mode === "order") {
+        const nextAfter = sorted.find((bn) => bn > fromBn);
+        return nextAfter !== undefined ? nextAfter : null;
+    }
+    return sorted[0];
+}
+
 /**
  * Pure SM-2 update for a standalone SRS card (not delegated to a studyBlock).
  * Mutates a cloned card and returns it.
