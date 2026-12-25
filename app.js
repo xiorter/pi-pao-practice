@@ -1228,7 +1228,7 @@ const outputRenderer = createOutputRenderer();
                                 _autoStart + _autoTyped,
                             );
                             _sessionBlock = _autoBn;
-                            _progressCounted[_autoBn] = {};
+                            _seedProgressCounted(_autoBn, _autoTarget);
                             piInput.value = PI_DIGITS.substr(
                                 0,
                                 _autoTarget,
@@ -1241,7 +1241,12 @@ const outputRenderer = createOutputRenderer();
                             _sessionBlock = savedPiValue.length > 0
                                 ? blockForPos(snapToGroupStart(savedPiValue.length - 1))
                                 : -1;
-                            if (_sessionBlock >= 0) _progressCounted[_sessionBlock] = {};
+                            if (_sessionBlock >= 0) {
+                                _seedProgressCounted(
+                                    _sessionBlock,
+                                    snapToGroupStart(savedPiValue.length),
+                                );
+                            }
                             skipProcessing = true;
                             _suppressSkipToast = true;
                             piInput.value = savedPiValue;
@@ -1710,6 +1715,7 @@ const outputRenderer = createOutputRenderer();
                             }
                         }
                     }
+                    const _wasDeletion = val.length < currentInputLength;
                     input.value = val;
                     currentInputLength = val.length;
                     if (val.length === 0) {
@@ -1842,7 +1848,7 @@ const outputRenderer = createOutputRenderer();
                                 currentChunkMistakePressed = false;
                                 currentChunkLastRating = 0;
                             }
-                            if (_atBoundary) {
+                            if (_atBoundary && !_wasDeletion) {
                                 // Within range. Only process if every
                                 // digit in this chunk is correct.
                                 const _bn = blockForPos(
@@ -4084,7 +4090,6 @@ const outputRenderer = createOutputRenderer();
                                 const n = parseInt(bn);
                                 _skipLoadAllowRevoke = _sessionBlock === n;
                                 _sessionBlock = n;
-                                _progressCounted[n] = {};
                                 // Jump to block start + today's progress
                                 const { start, end } = blockRange(n);
                                 const _typedHere = blockProgress[n] || 0;
@@ -4092,6 +4097,7 @@ const outputRenderer = createOutputRenderer();
                                 if (_typedHere > 0) {
                                     target = snapToGroupStart(start + _typedHere);
                                 }
+                                _seedProgressCounted(n, target);
                                  piInput.value = PI_DIGITS.substr(0, target);
                                  sequenceStartIndex = 0;
                                  skipProcessing = true;
@@ -4100,27 +4106,12 @@ const outputRenderer = createOutputRenderer();
                                  );
                                  piInput.focus();
                              } else {
-                                 // Add new: jump to frontier start + today's
-                                 // progress into it — same pattern as the due-
-                                 // block branch above (blockRange().start +
-                                 // blockProgress[bn]), and for the same
-                                 // reason: blockProgress only ever advances on
-                                 // a full, correct chunk completion, so a
-                                 // chunk with only a digit or two typed is
-                                 // never included in the target. This is
-                                 // scoped to the frontier block specifically,
-                                 // unlike the old maxTypedChunkPos high-water
-                                 // mark, which could get permanently stuck
-                                 // too high from its one-time migration
-                                 // backfill (derived from Object.keys(srsData),
-                                 // the same signal that could already be
-                                 // polluted by an old manual mid-chunk rating).
                                  const { start: _frStart } = blockRange(frontier);
                                  const _frTypedHere = blockProgress[frontier] || 0;
                                  const target = snapToGroupStart(_frStart + _frTypedHere);
                                  _skipLoadAllowRevoke = _sessionBlock === frontier;
                                  _sessionBlock = frontier;
-                                 _progressCounted[frontier] = {};
+                                 _seedProgressCounted(frontier, target);
                                  piInput.value = PI_DIGITS.substr(0, target);
                                  sequenceStartIndex = 0;
                                  skipProcessing = true;
@@ -4133,18 +4124,36 @@ const outputRenderer = createOutputRenderer();
                     });
                 }
 
+                // Mark all chunks in block `bn` strictly before `upToPos` as
+                // already counted in `_progressCounted[bn]`, so reloading a
+                // mid-progress block (or backspacing back onto a boundary)
+                // can never double-count a previously completed chunk into
+                // `blockProgress[bn]`.
+                function _seedProgressCounted(bn, upToPos) {
+                    const { start } = blockRange(bn);
+                    const counted = {};
+                    let p = snapToGroupStart(start);
+                    while (p < upToPos && p < PI_DIGITS.length) {
+                        const gs = getGroupSizeForMode(getModeForPos(p + 1));
+                        if (p + gs > upToPos) break;
+                        counted[p] = true;
+                        p += gs;
+                    }
+                    _progressCounted[bn] = counted;
+                }
+
                 // Load a block's digits into the input (same path as clicking a
                 // checklist entry). Used to auto-advance to the next due block
                 // after a review completes.
                 function loadBlockIntoInput(bn) {
                     _sessionBlock = bn;
-                    _progressCounted[bn] = {};
                     const { start } = blockRange(bn);
                     const _typedHere = blockProgress[bn] || 0;
                     let target = snapToGroupStart(start);
                     if (_typedHere > 0) {
                         target = snapToGroupStart(start + _typedHere);
                     }
+                    _seedProgressCounted(bn, target);
                     piInput.value = PI_DIGITS.substr(0, target);
                     sequenceStartIndex = 0;
                     skipProcessing = true;
