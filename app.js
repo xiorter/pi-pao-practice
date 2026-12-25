@@ -1,36 +1,50 @@
 /* ============================================================
    Pi PAO Practice — Application Logic
-   app.js
+   app.js (ES module)
    ============================================================ */
+import { PI_DIGITS } from "./js/pi-digits.js";
+import { storage as _storage, safeJsonParse, getStorageJSON } from "./js/storage.js";
+import { escapeHtml, pcLerpColor, mixHex, isLocalDev as _isLocalDev } from "./js/dom-utils.js";
+import {
+    parsePaoList,
+    formatPaoList,
+    validatePaoLists as _validatePaoLists,
+    paoIssuesFor as _paoIssuesFor,
+    getGroupSizeForMode,
+    getPAOLengthsForMode,
+    getModeForPos as _getModeForPos,
+    extractImgFilename,
+    parseAnkiTxt as _parseAnkiTxt,
+} from "./js/pao.js";
+import {
+    SEV_W_AGAIN,
+    SEV_W_HARD,
+    SEV_W_GOOD,
+    SEV_W_EASY,
+    SEV_THRESH_EASY,
+    SEV_THRESH_GOOD,
+    SEV_THRESH_HARD,
+    srsToday as _srsToday,
+    srsDaysFromNow as _srsDaysFromNow,
+    statsAddDays,
+    computeBlockSeverityReschedule,
+    getWeakSpotPositions,
+    computeSm2CardUpdate,
+    computeCurrentStreak as _computeCurrentStreak,
+    computeLongestStreak as _computeLongestStreak,
+    computeBestDay as _computeBestDay,
+    computeDailyAverage as _computeDailyAverage,
+    computeDaysLearnedPct as _computeDaysLearnedPct,
+} from "./js/srs-logic.js";
+import { mergeRemoteSettings } from "./js/sync-merge.js";
+import { initAudioContext, playNote as _playNote } from "./js/audio.js";
+import { createOutputRenderer } from "./js/output-renderer.js";
+
+const outputRenderer = createOutputRenderer();
+
 (function() {
 
                 "use strict";
-
-                // Safe localStorage wrapper — mobile file:// / content:// may block it
-                const _storage = (() => {
-                    let mem = {};
-                    try {
-                        localStorage.setItem("_test", "1");
-                        localStorage.removeItem("_test");
-                        return localStorage;
-                    } catch (e) {
-                        console.warn(
-                            "localStorage unavailable, using in-memory storage",
-                        );
-                        return {
-                            getItem: (k) => mem[k] ?? null,
-                            setItem: (k, v) => {
-                                mem[k] = v;
-                            },
-                            removeItem: (k) => {
-                                delete mem[k];
-                            },
-                        };
-                    }
-                })();
-
-                const PI_DIGITS =
-                    "141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117067982148086513282306647093844609550582231725359408128481117450284102701938521105559644622948954930381964428810975665933446128475648233786783165271201909145648566923460348610454326648213393607260249141273724587006606315588174881520920962829254091715364367892590360011330530548820466521384146951941511609433057270365759591953092186117381932611793105118548074462379962749567351885752724891227938183011949129833673362440656643086021394946395224737190702179860943702770539217176293176752384674818467669405132000568127145263560827785771342757789609173637178721468440901224953430146549585371050792279689258923542019956112129021960864034418159813629774771309960518707211349999998372978049951059731732816096318595024459455346908302642522308253344685035261931188171010003137838752886587533208381420617177669147303598253490428755468731159562863882353787593751957781857780532171226806613001927876611195909216420198938095257201065485863278865936153381827968230301952035301852968995773622599413891249721775283479131515574857242454150695950829533116861727855889075098381754637464939319255060400927701671139009848824012858361603563707660104710181942955596198946767837449448255379774726847104047534646208046684259069491293313677028989152104752162056966024058038150193511253382430035587640247496473263914199272604269922796782354781636009341721641219924586315030286182974555706749838505494588586926995690927210797509302955321165344987202755960236480665499119881834797753566369807426542527862551818417574672890977772793800081647060016145249192173217214772350141441973568548161361157352552133475741849468438523323907394143334547762416862518983569485562099219222184272550254256887671790494601653466804988627232791786085784383827967976681454100953883786360950680064225125205117392984896084128488626945604241965285022210661186306744278622039194945047123713786960956364371917287467764657573962413890865832645995813390478027590099465764078951269468398352595709825822620522489407726719478268482601476990902640136394437455305068203496252451749399651431429809190659250937221696461515709858387410597885959772975498930161753928468138268683868942774155991855925245953959431049972524680845987273644695848653836736222626099124608051243884390451244136549762780797715691435997700129616089441694868555848406353422072225828488648158456028506016842739452267467678895252138522549954666727823986456596116354886230577456498035593634568174324112515076069479451096596094025228879710893145669136867228748940560101503308617928680920874760917824938589009714909675985261365549781893129784821682998948722658804857564014270477555132379641451523746234364542858444795265867821051141354735739523113427166102135969536231442952484937187110145765403590279934403742007310578539062198387447808478489683321445713868751943506430218453191048481005370614680674919278191197939952061419663428754440643745123718192179998391015919561814675142691239748940907186494231961567945208095146550225231603881930142093762137855956638937787083039069792077346722182562599661501421503068038447734549202605414665925201497442850732518666002132434088190710486331734649651453905796268561005508106658796998163574736384052571459102897064140110971206280439039759515677157700420337869936007230558763176359421873125147120532928191826186125867321579198414848829164470609575270695722091756711672291098169091528017350671274858322287183520935396572512108357915136988209144421006751033467110314126711136990865851639831501970165151168517143765761835155650884909989859982387345528331635507647918535893226185489632132933089857064204675259070915481416549859461637180270981994309924488957571282890592323326097299712084433573265489382391193259746366730583604142813883032038249037589852437441702913276561809377344403070746921120191302033038019762110110044929321516084244485963766983895228684783123552658213144957685726243344189303968642624341077322697802807318915441101044682325271620105265227211166039666557309254711055785376346682065310989652691862056476931257058635662018558100729360659876486117910453348850346113657686753249441668039626579787718556084552965412665408530614344431858676975145661406800700237877659134401712749470420562230538994561314071127000407854733269939081454664645880797270826683063432858785698305235808933065757406795457163775254202114955761581400250126228594130216471550979259230990796547376125517656751357517829666454779174501129961489030463994713296210734043751895735961458901938971311179042978285647503203198691514028708085990480109412147221317947647772622414254854540332157185306142288137585043063321751829798662237172159160771669254748738986654949450114654062843366393790039769265672146385306736096571209180763832716641627488880078692560290228472104031721186082041900042296617119637792133757511495950156604963186294726547364252308177036751590673502350728354056704038674351362222477158915049530984448933309634087807693259939780541934144737744184263129860809988868741326047215695162396586457302163159819319516735381297416772947867242292465436680098067692823828068996400482435403701416314965897940924323789690706977942236250822168895738379862300159377647165122893578601588161755782973523344604281512627203734314653197777416031990665541876397929334419521541341899485444734567383162499341913181480927777103863877343177207545654532207770921201905166096280490926360197598828161332316663652861932668633606273567630354477628035045077723554710585954870279081435624014517180624643626794561275318134078330336254232783944975382437205835311477119926063813346776879695970309833913077109870408591337464144282277263465947047458784778720192771528073176790770715721344473060570073349243693113835049316312840425121925651798069411352801314701304781643788518529092854520116583934196562134914341595625865865570552690496520985803385072242648293972858478316305777756068887644624824685792603953527734803048029005876075825104747091643961362676044925627420420832085661190625454337213153595845068772460290161876679524061634252257719542916299193064553779914037340432875262888963995879475729174642635745525407909145135711136941091193932519107602082520261879853188770584297259167781314969900901921169717372784768472686084900337702424291651300500516832336435038951702989392233451722013812806965011784408745196012122859937162313017114448464090389064495444006198690754851602632750529834918740786680881833851022833450850486082503930213321971551843063545500766828294930413776552793975175461395398468339363830474611996653858153842056853386218672523340283087112328278921250771262946322956398989893582116745627010218356462201349671518819097303811980049734072396103685406643193950979019069963955245300545058068550195673022921913933918568034490398205955100226353536192041994745538593810234395544959778377902374216172711172364343543947822181852862408514006660443325888569867054315470696574745855033232334210730154594051655379068662733379958511562578432298827372319898757141595781119635833005940873068121602876496286744604774649159950549737425626901049037781986835938146574126804925648798556145372347867330390468838343634655379498641927056387293174872332083760112302991136793862708943879936201629515413371424892830722012690147546684765357616477379467520049075715552781965362132392640616013635815590742202020318727760527721900556148425551879253034351398442532234157623361064250639049750086562710953591946589751413103482276930624743536325691607815478181152843667957061108615331504452127473924544945423682886061340841486377670096120715124914043027253860764823634143346235189757664521641376796903149501910857598442391986291642193994907236234646844117394032659184044378051333894525742399508296591228508555821572503107125701266830240292952522011872676756220415420516184163484756516999811614101002996078386909291603028840026910414079288621507842451670908700069928212066041837180653556725253256753286129104248776182582976515795984703562226293486003415872298053498965022629174878820273420922224533985626476691490556284250391275771028402799806636582548892648802545661017296702664076559042909945681506526530537182941270336931378517860904070866711496558343434769338578171138645587367812301458768712660348913909562009939361031029161615288138437909904231747336394804575931493140529763475748119356709110137751721008031559024853090669203767192203322909433467685142214477379393751703443661991040337511173547191855046449026365512816228824462575916333039107225383742182140883508657391771509682887478265699599574490661758344137522397096834080053559849175417381883999446974867626551658276584835884531427756879002909517028352971634456212964043523117600665101241200659755851276178583829204197484423608007193045761893234922927965019875187212726750798125547095890455635792122103334669749923563025494780249011419521238281530911407907386025152274299581807247162591668545133312394804947079119153267343028244186041426363954800044800267049624820179289647669758318327131425170296923488962766844032326092752496035799646925650493681836090032380929345958897069536534940603402166544375589004563288225054525564056448246515187547119621844396582533754388569094113031509526179378002974120766514793942590298969594699556576121865619673378623625612521632086286922210327488921865436480229678070576561514463204692790682120738837781423356282360896320806822246801224826117718589638140918390367367222088832151375560037279839400415297002878307667094447456013455641725437090697939612257142989467154357846878861444581231459357198492252847160504922124247014121478057345510500801908699603302763478708108175450119307141223390866393833952942578690507643100638351983438934159613185434754649556978103829309716465143840700707360411237359984345225161050702705623526601276484830840761183013052793205427462865403603674532865105706587488225698157936789766974220575059683440869735020141020672358502007245225632651341055924019027421624843914035998953539459094407046912091409387001264560016237428802109276457931065792295524988727584610126483699989225695968815920560010165525637568";
 
                 const DEFAULT_BG_COLOR = "#667eea";
                 const DEFAULT_CORRECT_COLOR = "#4ade80";
@@ -96,8 +110,6 @@
 
                 let _blockRatings = {};
                 let _blockProgressDate = ""; // tracks which day blockProgress belongs to
-                const SEV_W_AGAIN = 2, SEV_W_HARD = 1, SEV_W_GOOD = 0, SEV_W_EASY = 0;
-                const SEV_THRESH_EASY = 0, SEV_THRESH_GOOD = 0.08, SEV_THRESH_HARD = 0.25;
 
                 // ── Goal bar settings ──
                 let goalBarUpdate = "digit"; // "digit" | "group" | "chunk"
@@ -120,29 +132,6 @@
                         overdue: "#3a0050",
                     },
                 };
-
-                // Module-scope color interpolator used by both the heatmap and pi-coverage.
-                function pcLerpColor(a, b, t) {
-                    const ar = parseInt(a.slice(1, 3), 16), ag = parseInt(a.slice(3, 5), 16), ab = parseInt(a.slice(5, 7), 16);
-                    const br = parseInt(b.slice(1, 3), 16), bg = parseInt(b.slice(3, 5), 16), bb = parseInt(b.slice(5, 7), 16);
-                    const rr = Math.round(ar + (br - ar) * t);
-                    const rg = Math.round(ag + (bg - ag) * t);
-                    const rb = Math.round(ab + (bb - ab) * t);
-                    return `rgb(${rr},${rg},${rb})`;
-                }
-
-                // True when the app is running from disk or a local dev server
-                // (file://, localhost, 127.0.0.1, 192.168/10/172.x private ranges).
-                // On GitHub Pages this is false, which is how we hide the
-                // "Media folder path" setting — that path can never resolve on Pages.
-                function _isLocalDev() {
-                    const h = location.hostname;
-                    if (!h || h === "localhost" || h === "127.0.0.1" || h === "0.0.0.0")
-                        return true;
-                    if (h.startsWith("192.168.") || h.startsWith("10.")) return true;
-                    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
-                    return false;
-                }
 
                 // Update the "Load media" label + folder-button visibility so
                 // it only promises what the current browser can deliver.
@@ -203,93 +192,6 @@
                     if (crossEl) crossEl.value = rangeCrossover;
                 }
 
-                // ── PAO textarea validation ──
-                // Person + Object can have BOTH 2-digit keys (00-99, used
-                // by 2-2-2 mode) and 3-digit keys (000-999, used by 3-2-3
-                // mode) in the same map. The Excel sample has the same
-                // value under both key lengths (one column per length), so
-                // we must validate them independently — a 2-digit key is
-                // not "unexpected" just because the map also has 3-digit
-                // keys (and vice versa). Action is always 2-digit (shared
-                // between the two modes).
-                //
-                // Only the key lengths that are actually present in the
-                // map are checked. If the map has only 2-digit keys, we
-                // check 00-99 and skip 000-999.
-                //
-                // Returns:
-                //   {
-                //     person2:  { ok, missing[], extra[], blankTerms[] } | null
-                //     person3:  { ok, missing[], extra[], blankTerms[] } | null
-                //     action:   { ok, missing[], extra[], blankTerms[] }
-                //     object2:  { ok, missing[], extra[], blankTerms[] } | null
-                //     object3:  { ok, missing[], extra[], blankTerms[] } | null
-                //     has2, has3: <bool>
-                //   }
-                function _validatePaoLists(p, a, o) {
-                    const allKeys = (m) => Object.keys(m || {});
-                    const keysByLen = (m, len) =>
-                        allKeys(m).filter((k) => k.length === len);
-
-                    const pHas2 = keysByLen(p, 2).length > 0;
-                    const pHas3 = keysByLen(p, 3).length > 0;
-                    const oHas2 = keysByLen(o, 2).length > 0;
-                    const oHas3 = keysByLen(o, 3).length > 0;
-                    const aHas2 = keysByLen(a, 2).length > 0;
-
-                    const req2 = Array.from({ length: 100 }, (_, i) =>
-                        String(i).padStart(2, "0"),
-                    );
-                    const req3 = Array.from({ length: 1000 }, (_, i) =>
-                        String(i).padStart(3, "0"),
-                    );
-
-                    const validate = (map, required, keyLen) => {
-                        // Only consider keys of the matching length —
-                        // the map can hold BOTH 2-digit and 3-digit keys
-                        // (for 2-2-2 and 3-2-3 modes respectively) and we
-                        // must not flag the wrong-length keys as "extra".
-                        const present = allKeys(map).filter(
-                            (k) => k.length === keyLen,
-                        );
-                        const presentSet = new Set(present);
-                        const missing = required.filter(
-                            (k) => !presentSet.has(k),
-                        );
-                        const extra = present.filter(
-                            (k) => !required.includes(k),
-                        );
-                        const blankTerms = present.filter(
-                            (k) => !String(map[k] || "").trim(),
-                        );
-                        return {
-                            ok:
-                                missing.length === 0 &&
-                                extra.length === 0 &&
-                                blankTerms.length === 0,
-                            missing,
-                            extra,
-                            blankTerms,
-                        };
-                    };
-                    // If a set isn't present in the map, return null so
-                    // _updatePaoValidationSummary knows to skip it.
-                    const ok = (cond, map, req, keyLen) =>
-                        cond ? validate(map, req, keyLen) : null;
-
-                    return {
-                        person2: ok(pHas2, p, req2, 2),
-                        person3: ok(pHas3, p, req3, 3),
-                        // Return null (pristine) when action is empty — returning
-                        // { ok: true } caused a false blue border on fresh install.
-                        action: aHas2 ? validate(a, req2, 2) : null,
-                        object2: ok(oHas2, o, req2, 2),
-                        object3: ok(oHas3, o, req3, 3),
-                        has2: pHas2 || oHas2 || aHas2,
-                        has3: pHas3 || oHas3,
-                    };
-                }
-
                 // Apply the red/blue border to an installer or settings
                 // textarea given one or more validation results. The
                 // border is green only if every present set is valid; if
@@ -315,48 +217,6 @@
                         : "1.5px solid #f87171";
                 }
 
-                // Build a human-readable list of issues for the consolidated
-                // summary shown below the three Person/Action/Object textareas.
-                // Returns an array of strings (one per box that has a problem).
-                function _paoIssuesFor(result, label, required) {
-                    if (!result || result.ok) return [];
-                    const bits = [];
-                    if (result.missing && result.missing.length) {
-                        const sample = result.missing
-                            .slice(0, 8)
-                            .map((k) => `\`${k}\``)
-                            .join(", ");
-                        const more =
-                            result.missing.length > 8
-                                ? ` (+${result.missing.length - 8} more)`
-                                : "";
-                        bits.push(
-                            `${label} textarea doesn't have terms ${required} — missing ${result.missing.length} key${
-                                result.missing.length === 1 ? "" : "s"
-                            }: ${sample}${more}`,
-                        );
-                    }
-                    if (result.extra && result.extra.length) {
-                        const sample = result.extra
-                            .slice(0, 8)
-                            .map((k) => `\`${k}\``)
-                            .join(", ");
-                        bits.push(
-                            `${label} textarea has ${result.extra.length} unexpected key${
-                                result.extra.length === 1 ? "" : "s"
-                            }: ${sample}`,
-                        );
-                    }
-                    if (result.blankTerms && result.blankTerms.length) {
-                        bits.push(
-                            `${label} textarea has ${result.blankTerms.length} blank term${
-                                result.blankTerms.length === 1 ? "" : "s"
-                            }`,
-                        );
-                    }
-                    return bits;
-                }
-
                 // Render the consolidated validation summary into the given
                 // summary element. The Person/Object maps can have
                 // independent 2-digit and 3-digit sets; each present
@@ -378,7 +238,7 @@
                     summaryEl.innerHTML = issues
                         .map(
                             (line) =>
-                                `<div style="margin:2px 0">• ${line}</div>`,
+                                `<div style="margin:2px 0">• ${escapeHtml(line)}</div>`,
                         )
                         .join("");
                     // Use an explicit non-empty value — assigning ""
@@ -534,9 +394,7 @@
 
                 function _fbGetSyncableData() {
                     // Exclude only customBackgroundImage (potentially >1MB, stored separately)
-                    const s = JSON.parse(
-                        _storage.getItem("piPaoSettings") || "{}",
-                    );
+                    const s = getStorageJSON("piPaoSettings", {});
                     delete s.customBackgroundImage;
                     delete s.mediaFolderName;
                     return s;
@@ -662,107 +520,11 @@
                             return;
                         }
                         const remoteDoc = doc.data();
-                        // Unwrap the JSON blob written by the fixed _fbPush.
-                        // Fall back to reading remoteDoc directly for any
-                        // pre-existing cloud data that was pushed by an
-                        // older version of the app (before this fix), so a
-                        // user's last-synced state isn't stranded.
                         const remote = remoteDoc.blob
-                            ? JSON.parse(remoteDoc.blob)
+                            ? safeJsonParse(remoteDoc.blob, {})
                             : remoteDoc;
-                        delete remote._syncedAt;
-                        // Smart merge: remote wins for most fields, but intelligently
-                        // combine srsData and per-day stats to avoid data loss.
-                        const local = JSON.parse(
-                            _storage.getItem("piPaoSettings") || "{}",
-                        );
-                        const merged = { ...local, ...remote };
-
-                        // srsData: for each card position take the one with more reviews;
-                        // on a tie keep the one with the later dueDate (more progressed).
-                        const localSrs = local.srsData || {};
-                        const remoteSrs = remote.srsData || {};
-                        const mergedSrs = { ...localSrs };
-                        for (const [pos, rc] of Object.entries(remoteSrs)) {
-                            const lc = localSrs[pos];
-                            if (!lc) {
-                                mergedSrs[pos] = rc;
-                            } else if (
-                                rc.reviews > lc.reviews ||
-                                (rc.reviews === lc.reviews &&
-                                    rc.dueDate > lc.dueDate)
-                            ) {
-                                mergedSrs[pos] = rc;
-                            }
-                        }
-                        merged.srsData = mergedSrs;
-
-                        // dailyStats: take max per day so no digits get lost
-                        const localDStats = local.dailyStats || {};
-                        const remoteDStats = remote.dailyStats || {};
-                        const mergedDStats = { ...localDStats };
-                        for (const [date, cnt] of Object.entries(
-                            remoteDStats,
-                        )) {
-                            mergedDStats[date] = Math.max(
-                                mergedDStats[date] || 0,
-                                cnt,
-                            );
-                        }
-                        merged.dailyStats = mergedDStats;
-
-                        // posTypedDates: keep the most recent date for each position
-                        const localPTD = local.posTypedDates || {};
-                        const remotePTD = remote.posTypedDates || {};
-                        const mergedPTD = { ...localPTD };
-                        for (const [pos, date] of Object.entries(remotePTD)) {
-                            if (!mergedPTD[pos] || date > mergedPTD[pos]) {
-                                mergedPTD[pos] = date;
-                            }
-                        }
-                        merged.posTypedDates = mergedPTD;
-
-                        // studyBlockData: same idea as srsData above. This was
-                        // previously left out of the smart merge, so it fell
-                        // under the blanket "remote wins" rule — meaning any
-                        // pull (including the automatic one on page load if
-                        // Cloud Sync is connected) could silently overwrite a
-                        // block's just-finished review (due date pushed
-                        // forward, reviews incremented) with an older cloud
-                        // snapshot if that review hadn't been pushed yet
-                        // (pushes are debounced 2s after saveSettings). For
-                        // each block, keep whichever side has more reviews
-                        // recorded (i.e. is further along); on a tie, keep
-                        // the later due date (the more recently rescheduled
-                        // one).
-                        const localSBD = local.studyBlockData || {};
-                        const remoteSBD = remote.studyBlockData || {};
-                        const mergedSBD = { ...localSBD };
-                        for (const [bn, rb] of Object.entries(remoteSBD)) {
-                            const lb = localSBD[bn];
-                            if (!lb) {
-                                mergedSBD[bn] = rb;
-                            } else if (
-                                (rb.reviews || 0) > (lb.reviews || 0) ||
-                                ((rb.reviews || 0) === (lb.reviews || 0) &&
-                                    rb.dueDate > lb.dueDate)
-                            ) {
-                                mergedSBD[bn] = rb;
-                            }
-                        }
-                        merged.studyBlockData = mergedSBD;
-
-                        // If remote has ankiImages use those; otherwise keep local
-                        if (
-                            !merged.ankiImages ||
-                            !Object.keys(merged.ankiImages).length
-                        )
-                            merged.ankiImages = local.ankiImages || {};
-                        if (
-                            !merged.ankiImages2 ||
-                            !Object.keys(merged.ankiImages2).length
-                        )
-                            merged.ankiImages2 = local.ankiImages2 || {};
+                        const local = getStorageJSON("piPaoSettings", {});
+                        const merged = mergeRemoteSettings(local, remote);
                         _storage.setItem(
                             "piPaoSettings",
                             JSON.stringify(merged),
@@ -902,7 +664,7 @@
                 let range222Start = 1;
                 let range222End = 1000;
                 let range323Start = 1001;
-                let range323End = 9999;
+                let range323End = PI_DIGITS.length;
                 // "222" | "323" | "both"
                 let paoRangeMode = "both";
 
@@ -939,7 +701,7 @@
 
                 // DOM Elements
                 let piInput, outputDiv, outputContainer, helperTextElement;
-                let settingsModal, imagesModal, practiceModal, srsModal;
+                let settingsModal, imagesModal, practiceModal;
                 let personListTextarea, actionListTextarea, objectListTextarea;
                 let practiceSeekImg, practiceSeekPos;
                 let pracPerson,
@@ -957,105 +719,8 @@
                     imgPopupLabel,
                     imgPopupDigits;
 
-                const SCALES = {
-                    major: [
-                        261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88,
-                        523.25,
-                    ],
-                    pentatonic: [
-                        261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33,
-                        659.25,
-                    ],
-                    harmonic: [
-                        261.63, 293.66, 311.13, 349.23, 392.0, 415.3, 493.88,
-                        523.25,
-                    ],
-                };
-
                 // --- Anki Image Parsing ---
-                function extractImgSrc(htmlStr) {
-                    if (!htmlStr) return null;
-                    // Match src="..." inside an img tag
-                    const m = htmlStr.match(/src=["']([^"']+)["']/i);
-                    if (!m) return null;
-                    const src = m[1];
-                    // If it's already a full URL, return as-is
-                    if (
-                        src.startsWith("http://") ||
-                        src.startsWith("https://") ||
-                        src.startsWith("data:")
-                    )
-                        return src;
-                    // Otherwise it's a local filename — prefix with media path
-                    return null; // We'll store the raw filename and add path later
-                }
-
-                function extractImgFilename(htmlStr) {
-                    if (!htmlStr) return null;
-                    // Anki exports wrap the whole cell in quotes and escapes inner quotes as ""
-                    // Unescape "" -> " first, then strip outer quotes if present
-                    let s = htmlStr.trim();
-                    if (s.startsWith('"') && s.endsWith('"'))
-                        s = s.slice(1, -1);
-                    s = s.replace(/""/g, '"');
-                    // Extract src="..." using indexOf to handle filenames
-                    // containing ' (single quotes in URLs, possessive names, etc.)
-                    const idx = s.indexOf('src="');
-                    if (idx === -1) return null;
-                    const start = idx + 5;
-                    const end = s.indexOf('"', start);
-                    if (end === -1) return null;
-                    const src = s.substring(start, end);
-                    if (!src || src.trim() === "") return null;
-                    return src.trim();
-                }
-
-                function parseAnkiTxt(text) {
-                    const result = {};
-                    const lines = text.split("\n");
-                    for (const line of lines) {
-                        if (line.startsWith("#") || !line.trim()) continue;
-                        const cols = line.split("\t");
-                        if (cols.length < 3) continue;
-                        const numRaw = cols[0].trim();
-                        if (!numRaw || numRaw === "-") continue;
-
-                        // Two supported Anki-export shapes:
-                        //   5-col: Number | Person | Object | PersonImg | ObjectImg
-                        //   6-col: Number | Person | Action | Object | PersonImg | ObjectImg
-                        // (The 6-col form is for decks that include the shared
-                        // 2-digit Action field as a separate Anki field.)
-                        const hasAction = cols.length >= 6;
-                        const personImgHtml = hasAction
-                            ? cols[4] || ""
-                            : cols[3] || "";
-                        const objectImgHtml = hasAction
-                            ? cols[5] || ""
-                            : cols[4] || "";
-
-                        const personSrc = extractImgFilename(personImgHtml);
-                        const objectSrc = extractImgFilename(objectImgHtml);
-                        const personName = (cols[1] || "").trim();
-                        const objectName = (hasAction ? cols[3] : cols[2] || "").trim();
-
-                        // Store under both padded forms so pNum lookups always hit
-                        const num2 = numRaw.padStart(2, "0");
-                        const num3 = numRaw.padStart(3, "0");
-                        const entry = { personSrc, objectSrc, personName, objectName };
-                        result[numRaw] = entry;
-                        result[num2] = entry;
-                        result[num3] = entry;
-                    }
-                    console.log(
-                        "[Anki] parsed entries:",
-                        new Set(Object.values(result)).size,
-                        "| sample 86:",
-                        result["86"],
-                        "| sample 864:",
-                        result["864"],
-                    );
-                    return result;
-                }
+                const parseAnkiTxt = _parseAnkiTxt;
 
                 function getImgSrc(filename) {
                     if (!filename) return null;
@@ -1198,98 +863,17 @@
                 }
 
                 // --- Init & Audio ---
-                function initAudioContext() {
-                    try {
-                        const AudioContext =
-                            window.AudioContext || window.webkitAudioContext;
-                        audioContext = new AudioContext();
-                        if (audioContext.state === "suspended") {
-                            const resume = () => audioContext.resume();
-                            document.body.addEventListener("click", resume, {
-                                once: true,
-                            });
-                            document.body.addEventListener("keydown", resume, {
-                                once: true,
-                            });
-                        }
-                    } catch (e) {
-                        console.error("Web Audio API not supported", e);
-                    }
-                }
-
                 function playNote(inputLength) {
-                    if (!audioContext || volume === 0 || !SCALES[currentScale])
-                        return;
-                    const scaleNotes = SCALES[currentScale];
-                    const groupSize = currentPAOMode === "323" ? 8 : 6;
-                    let noteIndex = (inputLength - 1) % groupSize;
-                    if (noteIndex >= scaleNotes.length)
-                        noteIndex %= scaleNotes.length;
-                    const osc = audioContext.createOscillator();
-                    osc.type = currentWaveform;
-                    osc.frequency.setValueAtTime(
-                        scaleNotes[noteIndex],
-                        audioContext.currentTime,
-                    );
-                    const gain = audioContext.createGain();
-                    gain.gain.setValueAtTime(
-                        0.4 * volume,
-                        audioContext.currentTime,
-                    );
-                    gain.gain.exponentialRampToValueAtTime(
-                        0.001 * volume,
-                        audioContext.currentTime + 0.4,
-                    );
-                    osc.connect(gain);
-                    gain.connect(audioContext.destination);
-                    osc.start();
-                    osc.stop(audioContext.currentTime + 0.4);
+                    _playNote({
+                        inputLength,
+                        volume,
+                        currentScale,
+                        currentWaveform,
+                        currentPAOMode,
+                    });
                 }
 
                 // --- Data & Helper Functions ---
-                function parsePaoList(text) {
-                    const map = {};
-                    if (!text) return map;
-                    // Accept newline OR semicolon as the record separator.
-                    text.split(/[\n;]/).forEach((rawLine) => {
-                        const line = rawLine.trim();
-                        if (!line || line.startsWith("#")) return;
-                        // Accept a variety of number<->term separators:
-                        //   "00 - Zeus", "00:Zeus", "00,Zeus", "00\tZeus", "00 Zeus"
-                        // We split on the FIRST run of non-digit chars after the number.
-                        const m = line.match(/^(\d+)\s*[-:,\t ]\s*(.+)$/);
-                        if (m) {
-                            const k = m[1];
-                            const v = m[2].trim();
-                            if (v) map[k] = v;
-                        } else {
-                            // Fallback: try the old dash-split
-                            const parts = line.split(/-(.+)/);
-                            if (parts.length >= 2) {
-                                const k = parts[0].trim();
-                                const v = parts[1].trim();
-                                if (/^\d+$/.test(k) && v) map[k] = v;
-                            }
-                        }
-                    });
-                    return map;
-                }
-                function formatPaoList(map) {
-                    // Group 2-digit keys (00-99) before 3-digit keys (000-999),
-                    // then sort each group numerically. This avoids the two
-                    // ranges interleaving when both have the same numeric
-                    // value (e.g. "00" and "000" both = 0).
-                    const entries = Object.entries(map);
-                    const twos = entries
-                        .filter(([k]) => k.length === 2)
-                        .sort(([a], [b]) => Number(a) - Number(b));
-                    const threes = entries
-                        .filter(([k]) => k.length === 3)
-                        .sort(([a], [b]) => Number(a) - Number(b));
-                    return [...twos, ...threes]
-                        .map(([k, v]) => `${k} - ${v}`)
-                        .join("\n");
-                }
                 function getActiveList(type) {
                     if (type === "p")
                         return paoDataSource === "excel"
@@ -1303,14 +887,6 @@
                         ? excelObjectList
                         : objectList;
                 }
-                function getGroupSizeForMode(m) {
-                    return m === "323" ? 8 : 6;
-                }
-                function getPAOLengthsForMode(m) {
-                    return m === "323"
-                        ? { p: 3, a: 2, o: 3 }
-                        : { p: 2, a: 2, o: 2 };
-                }
                 function getGroupSize() {
                     return getGroupSizeForMode(currentPAOMode);
                 }
@@ -1319,10 +895,7 @@
                 }
 
                 function getModeForPos(oneBasedPos) {
-                    if (paoRangeMode === "222") return "222";
-                    if (paoRangeMode === "323") return "323";
-                    // "both": 2-2-2 for positions 1..crossover, 3-2-3 for crossover+1..
-                    return oneBasedPos - 1 < rangeCrossover ? "222" : "323";
+                    return _getModeForPos(oneBasedPos, paoRangeMode, rangeCrossover);
                 }
                 function updateAutoMode(oneBasedPos) {
                     currentPAOMode = getModeForPos(oneBasedPos);
@@ -1332,9 +905,7 @@
                 // --- Settings Logic ---
                 function loadSettings() {
                     try {
-                        const s = JSON.parse(
-                            _storage.getItem("piPaoSettings") || "{}",
-                        );
+                        const s = getStorageJSON("piPaoSettings", {});
                         currentPAOMode = s.currentPAOMode || "222";
                         paoDataSource = s.paoDataSource || "textarea";
                         paoRangeMode = s.paoRangeMode || "both";
@@ -1402,19 +973,10 @@
                                     : -1;
                         }
                         srsNewSeenToday = s.srsNewSeenToday || 0;
-                        const _sv = (id, val) => {
-                            const el = document.getElementById(id);
-                            if (el && val !== undefined) el.value = val;
-                        };
                         const _sc = (id, val) => {
                             const el = document.getElementById(id);
                             if (el && val !== undefined) el.checked = val;
                         };
-                        _sv("srsNewPerDay", s.srsNewPerDay);
-                        _sv("srsMaxReviews", s.srsMaxReviews);
-                        _sv("srsInsertionOrder", s.srsInsertionOrder);
-                        _sv("srsNewReviewOrder", s.srsNewReviewOrder);
-                        _sv("srsReviewSortOrder", s.srsReviewSortOrder);
                         currentBackgroundColor =
                             s.backgroundColor || DEFAULT_BG_COLOR;
                         correctColor = s.correctColor || DEFAULT_CORRECT_COLOR;
@@ -1422,11 +984,10 @@
                             s.incorrectColor || DEFAULT_INCORRECT_COLOR;
                         accentColor = s.accentColor || DEFAULT_ACCENT_COLOR;
                         heatmapScheme = s.heatmapScheme || "ice";
-                        range323End = s.range323End || 10000;
+                        range323End = s.range323End || PI_DIGITS.length;
                         lockOnIncorrect = s.lockOnIncorrect ?? true;
                         darkMode = s.darkMode ?? false;
                         helperTime = s.helperTime || 1500;
-                        hintHotkey = s.hintHotkey || "H";
                         hintHotkey = s.hintHotkey || "W";
                         revealHotkey = s.revealHotkey || "N";
                         imgHotkey = s.imgHotkey || "I";
@@ -1730,7 +1291,7 @@
                     }
                 }
 
-                function saveSettings() {
+                function saveSettings(skipThemeRefresh = false) {
                     if (paoDataSource === "textarea") {
                         personList = parsePaoList(personListTextarea.value);
                         actionList = parsePaoList(actionListTextarea.value);
@@ -1867,23 +1428,6 @@
                         excelColumnConfig,
                         srsData,
                         srsNewSeenToday,
-                        srsNewPerDay:
-                            parseInt(
-                                document.getElementById("srsNewPerDay")?.value,
-                            ) || 20,
-                        srsMaxReviews:
-                            parseInt(
-                                document.getElementById("srsMaxReviews")?.value,
-                            ) || 200,
-                        srsInsertionOrder:
-                            document.getElementById("srsInsertionOrder")
-                                ?.value || "sequential",
-                        srsNewReviewOrder:
-                            document.getElementById("srsNewReviewOrder")
-                                ?.value || "mix",
-                        srsReviewSortOrder:
-                            document.getElementById("srsReviewSortOrder")
-                                ?.value || "due-random",
                         backgroundColor: currentBackgroundColor,
                         correctColor,
                         incorrectColor,
@@ -1964,19 +1508,20 @@
                     };
                     _storage.setItem("piPaoSettings", JSON.stringify(s));
                     _fbSchedulePush(); // auto-sync to cloud if connected
-                    updateThemeColors();
-                    setBackground();
+                    if (!skipThemeRefresh) {
+                        updateThemeColors();
+                        setBackground();
+                    }
                 }
 
                 // Debounced version of saveSettings for high-frequency paths
-                // (typing digits). Waits 300ms after the last keystroke before
-                // serializing and flushing to localStorage, so rapid typing
-                // doesn't cause jank.
+                // (typing digits). Skips redundant theme/background re-application
+                // so pausing typing doesn't touch CSS variables or reload bg images.
                 let _saveSettingsTimer = null;
                 function saveSettingsDebounced() {
                     if (_saveSettingsTimer) clearTimeout(_saveSettingsTimer);
                     _saveSettingsTimer = setTimeout(() => {
-                        saveSettings();
+                        saveSettings(true);
                         _saveSettingsTimer = null;
                     }, 300);
                 }
@@ -1998,16 +1543,14 @@
                         const outputDiv = document.getElementById("output");
                         const outputContainer = document.getElementById("output-container");
                         if (outputDiv) {
-                            let h = "";
-                            let _sp2 = 0;
-                            while (_sp2 < val.length) {
-                                const _sMode = getModeForPos(_sp2 + 1);
-                                const _sGs = getGroupSizeForMode(_sMode);
-                                if (_sGs > val.length - _sp2) break;
-                                h += `<span class="digit-group" style="color:${correctColor};text-shadow:var(--text-outline-shadow);letter-spacing:0.04em;">${val.substr(_sp2, _sGs)}</span>`;
-                                _sp2 += _sGs;
-                            }
-                            outputDiv.innerHTML = h;
+                            outputRenderer.render({
+                                outputDiv,
+                                val,
+                                sequenceStartIndex: 0,
+                                testMode: false,
+                                getModeForPos,
+                                getGroupSizeForMode,
+                            });
                             outputDiv.classList.toggle("mode-323", val.length > 0 && getModeForPos(val.length) === "323");
                         }
                         const posEl = document.getElementById("position");
@@ -2159,7 +1702,7 @@
                     input.value = val;
                     currentInputLength = val.length;
                     if (val.length === 0) {
-                        outputDiv.innerHTML = "";
+                        outputRenderer.reset(outputDiv);
                         document.getElementById("position").innerHTML = "";
                         testUpdateSubmitBtn();
                         return;
@@ -2170,40 +1713,29 @@
                         playNote(val.length);
                     }
 
-                    // Build all groups and render — scrolls to show most recent
-                    let html = "";
-                    let valPos = 0;
-                    while (valPos < val.length) {
-                        const absPos = sequenceStartIndex + valPos;
-                        const gMode = getModeForPos(absPos + 1);
-                        const gSize = getGroupSizeForMode(gMode);
-                        const chunk = val.substr(valPos, gSize);
-                        let inner = "";
-                        for (let j = 0; j < chunk.length; j++) {
-                            const d = chunk[j];
-                            if (testMode) {
-                                inner += `<span>${d}</span>`;
-                            } else {
-                                const correct = PI_DIGITS[absPos + j];
-                                const cls =
-                                    d === correct ? "correct" : "incorrect";
-                                inner += `<span class="${cls}">${d}</span>`;
-                            }
-                        }
-                        html += `<span class="digit-group">${inner}</span>`;
-                        valPos += gSize;
-                    }
-                        // Defer DOM update to next frame to prevent typing lag
+                    // Incrementally patch #output digit groups on next frame
+                    const _renderVal = val;
+                    const _renderSeqStart = sequenceStartIndex;
+                    const _renderTestMode = testMode;
+                    const _renderMode = currentPAOMode;
+                    const _renderLen = currentInputLength;
                     requestAnimationFrame(() => {
-                        outputDiv.innerHTML = html;
+                        outputRenderer.render({
+                            outputDiv,
+                            val: _renderVal,
+                            sequenceStartIndex: _renderSeqStart,
+                            testMode: _renderTestMode,
+                            getModeForPos,
+                            getGroupSizeForMode,
+                        });
                         outputDiv.classList.toggle(
                             "mode-323",
-                            currentPAOMode === "323",
+                            _renderMode === "323",
                         );
                         outputContainer.scrollTop = outputContainer.scrollHeight;
                         outputDiv.scrollLeft = outputDiv.scrollWidth;
                         document.getElementById("position").innerHTML =
-                            `#${sequenceStartIndex + 1} &thinsp;→&thinsp; #${sequenceStartIndex + currentInputLength} &thinsp;<span style="opacity:0.7;font-size:0.85em;">(${currentInputLength})</span>`;
+                            `#${_renderSeqStart + 1} &thinsp;→&thinsp; #${_renderSeqStart + _renderLen} &thinsp;<span style="opacity:0.7;font-size:0.85em;">(${_renderLen})</span>`;
                     });
 
                     if (testMode) {
@@ -2881,7 +2413,7 @@
                     document.getElementById("testSecondRow").style.display =
                         "none";
                     piInput.value = "";
-                    outputDiv.innerHTML = "";
+                    outputRenderer.reset(outputDiv);
                     document.getElementById("position").innerHTML = "";
                     currentInputLength = 0;
                     testRenderTimer();
@@ -2931,56 +2463,118 @@
                         if (saved) {
                             checkPiDigits(piInput);
                         } else {
-                            outputDiv.innerHTML = "";
+                            outputRenderer.reset(outputDiv);
                             document.getElementById("position").innerHTML = "";
                             currentInputLength = 0;
                         }
-                        saveSettings();
                     }
                     saveSettings();
                 }
 
                 // --- List View ---
+                let listWeakSpotsOnly = false;
+                let listMaxPos = 0;
+
+                function _makeListRow(pos, lapses = 0) {
+                    const mode = getModeForPos(pos + 1);
+                    const d = getPAOGroupDataByPos(pos, mode);
+                    if (!d) return null;
+                    const isCurrent = pos === practiceIndex;
+                    const isDue = srsIsDue(pos);
+                    const row = document.createElement("div");
+                    row.className =
+                        "image-line" +
+                        (isCurrent ? " current-row" : "") +
+                        (isDue ? " srs-due-row" : "");
+                    row.dataset.pos = pos;
+                    const lapseBadge =
+                        lapses > 0
+                            ? `<span class="lapse-badge" title="${lapses} lapse${lapses === 1 ? "" : "s"}">${lapses}×</span>`
+                            : `<span style="min-width:24px;display:inline-block;"></span>`;
+                    row.innerHTML = `
+                            <span class="line-number">${d.pos + 1}</span>
+                            <div class="line-content">
+                                <div class="list-segment"><span class="list-term">${escapeHtml(d.pTerm)}</span><span class="list-num">${d.pNum}</span></div>
+                                <div class="list-segment"><span class="list-term">${escapeHtml(d.aTerm)}</span><span class="list-num">${d.aNum}</span></div>
+                                <div class="list-segment"><span class="list-term">${escapeHtml(d.oTerm)}</span><span class="list-num">${d.oNum}</span></div>
+                            </div>
+                            ${lapseBadge}
+                        `;
+                    row.onclick = () => {
+                        imagesModal.style.display = "none";
+                        openFlashcards(pos);
+                    };
+                    return row;
+                }
+
                 function displayList(scrollToCurrent = false) {
                     imagesListDiv.innerHTML = "";
-                    let found = false;
-                    let groupNum = 0;
-                    let pos = 0;
+                    const weakBtn = document.getElementById("weakSpotsFilterBtn");
+                    const weakSpots = getWeakSpotPositions(srsData);
+                    if (weakBtn) {
+                        weakBtn.textContent = weakSpots.length
+                            ? `Weak spots (${weakSpots.length})`
+                            : "Weak spots";
+                        weakBtn.classList.toggle("active", listWeakSpotsOnly);
+                    }
+
                     const fragment = document.createDocumentFragment();
-                    while (pos < PI_DIGITS.length) {
+                    let found = false;
+
+                    if (listWeakSpotsOnly) {
+                        for (const { pos, lapses } of weakSpots) {
+                            const row = _makeListRow(pos, lapses);
+                            if (row) {
+                                fragment.appendChild(row);
+                                found = true;
+                            }
+                        }
+                        imagesListDiv.appendChild(fragment);
+                        if (!found) {
+                            imagesListDiv.innerHTML = `<p style="text-align:center;color:var(--modal-text-muted);padding:16px">No weak spots recorded yet.</p>`;
+                        }
+                        return;
+                    }
+
+                    // Render up to a sensible window so 100,000 digits stay instant
+                    const minWindow = Math.max(
+                        maxTypedChunkPos + 2000,
+                        practiceIndex + 2000,
+                        10000,
+                    );
+                    if (listMaxPos < minWindow) listMaxPos = minWindow;
+                    const limit = Math.min(PI_DIGITS.length, listMaxPos);
+
+                    let pos = 0;
+                    while (pos < limit) {
                         const mode = getModeForPos(pos + 1);
                         const gSize = getGroupSizeForMode(mode);
                         if (pos + gSize > PI_DIGITS.length) break;
-                        found = true;
-                        const isCurrent = pos === practiceIndex;
-                        const isDue = srsIsDue(pos);
-                        const d = getPAOGroupDataByPos(pos, mode);
-                        const row = document.createElement("div");
-                        row.className =
-                            "image-line" +
-                            (isCurrent ? " current-row" : "") +
-                            (isDue ? " srs-due-row" : "");
-                        row.dataset.pos = pos;
-                        row.innerHTML = `
-                            <span class="line-number">${d.pos + 1}</span>
-                            <div class="line-content">
-                                <div class="list-segment"><span class="list-term">${d.pTerm}</span><span class="list-num">${d.pNum}</span></div>
-                                <div class="list-segment"><span class="list-term">${d.aTerm}</span><span class="list-num">${d.aNum}</span></div>
-                                <div class="list-segment"><span class="list-term">${d.oTerm}</span><span class="list-num">${d.oNum}</span></div>
-                            </div>
-                            <span style="min-width:24px;display:inline-block;"></span>
-                        `;
-                        row.onclick = ((capturedPos) => () => {
-                            imagesModal.style.display = "none";
-                            openFlashcards(capturedPos);
-                        })(pos);
-                        fragment.appendChild(row);
+                        const lapses = srsData[pos]?.lapses || 0;
+                        const row = _makeListRow(pos, lapses);
+                        if (row) {
+                            fragment.appendChild(row);
+                            found = true;
+                        }
                         pos += gSize;
-                        groupNum++;
                     }
                     imagesListDiv.appendChild(fragment);
+
+                    if (pos < PI_DIGITS.length) {
+                        const moreBtn = document.createElement("button");
+                        moreBtn.type = "button";
+                        moreBtn.className = "action-button";
+                        moreBtn.style.cssText = "display:block;margin:12px auto;width:calc(100% - 24px);";
+                        moreBtn.textContent = `Load more digits (${pos.toLocaleString()} / ${PI_DIGITS.length.toLocaleString()})`;
+                        moreBtn.onclick = () => {
+                            listMaxPos = Math.min(PI_DIGITS.length, limit + 10000);
+                            displayList(false);
+                        };
+                        imagesListDiv.appendChild(moreBtn);
+                    }
+
                     if (!found)
-                        imagesListDiv.innerHTML += `<p style="text-align:center;color:#888">No items found.</p>`;
+                        imagesListDiv.innerHTML += `<p style="text-align:center;color:var(--modal-text-muted)">No items found.</p>`;
                     if (scrollToCurrent) {
                         requestAnimationFrame(() => {
                             const row = imagesListDiv.querySelector(
@@ -3152,19 +2746,9 @@
                 // SRS ENGINE (SM-2 variant)
                 // ═══════════════════════════════════════════
 
-                // "Today" = calendar day that started at 4am local time
                 // ═══════════════════════════════════════════
                 // DAILY GOAL / STREAK / STATS
                 // ═══════════════════════════════════════════
-
-                function statsAddDays(dateKey, n) {
-                    const d = new Date(dateKey + "T00:00:00");
-                    d.setDate(d.getDate() + n);
-                    const y = d.getFullYear(),
-                        m = String(d.getMonth() + 1).padStart(2, "0"),
-                        dd = String(d.getDate()).padStart(2, "0");
-                    return `${y}-${m}-${dd}`;
-                }
 
                 // Credit newly-typed CORRECT digits to today's total, exactly once each,
                 // and revoke credit for digits that get backspaced away before being
@@ -3264,78 +2848,23 @@
 
 
                 function computeCurrentStreak() {
-                    let streak = 0;
-                    let dateKey = srsToday();
-                    let first = true;
-                    let safety = 0;
-                    while (safety++ < 3650) {
-                        const count = dailyStats[dateKey] || 0;
-                        const goalKey = dailyGoalByDate[dateKey] || dailyGoal;
-                        if (count >= goalKey) {
-                            streak++;
-                        } else if (!first) {
-                            break;
-                        }
-                        first = false;
-                        dateKey = statsAddDays(dateKey, -1);
-                    }
-                    return streak;
+                    return _computeCurrentStreak(dailyStats, dailyGoalByDate, dailyGoal, srsToday());
                 }
 
                 function computeLongestStreak() {
-                    const dates = Object.keys(dailyStats)
-                        .filter((k) => dailyStats[k] >= (dailyGoalByDate[k] || dailyGoal))
-                        .sort();
-                    let longest = 0,
-                        current = 0,
-                        prevKey = null;
-                    for (const key of dates) {
-                        if (prevKey && statsAddDays(prevKey, 1) === key)
-                            current++;
-                        else current = 1;
-                        longest = Math.max(longest, current);
-                        prevKey = key;
-                    }
-                    return longest;
+                    return _computeLongestStreak(dailyStats, dailyGoalByDate, dailyGoal);
                 }
 
                 function computeBestDay() {
-                    let best = 0,
-                        bestDate = "";
-                    for (const [k, v] of Object.entries(dailyStats)) {
-                        if (v > best) {
-                            best = v;
-                            bestDate = k;
-                        }
-                    }
-                    return { best, bestDate };
+                    return _computeBestDay(dailyStats);
                 }
 
-                // Average digits/day across days that have ANY recorded activity
-                // (mirrors Anki's "daily average" which only counts studied days, not zero days).
                 function computeDailyAverage() {
-                    const counts = Object.values(dailyStats).filter(
-                        (v) => v > 0,
-                    );
-                    if (!counts.length) return 0;
-                    const total = counts.reduce((a, b) => a + b, 0);
-                    return Math.round(total / counts.length);
+                    return _computeDailyAverage(dailyStats);
                 }
 
-                // % of days since the first recorded day that have any activity at all
-                // (mirrors Anki's "days learned" stat).
                 function computeDaysLearnedPct() {
-                    const keys = Object.keys(dailyStats)
-                        .filter((k) => dailyStats[k] > 0)
-                        .sort();
-                    if (!keys.length) return 0;
-                    const first = new Date(keys[0] + "T00:00:00");
-                    const today = new Date(srsToday() + "T00:00:00");
-                    const totalDays = Math.max(
-                        1,
-                        Math.round((today - first) / 86400000) + 1,
-                    );
-                    return Math.round((keys.length / totalDays) * 100);
+                    return _computeDaysLearnedPct(dailyStats, srsToday());
                 }
 
                 // ── Heatmap color helpers ──
@@ -4287,28 +3816,6 @@
                     );
                 }
 
-                // Apply the user-chosen accent color as CSS custom properties.
-                // --accent     = the chosen color
-                // --accent-soft = ~20% darker variant (used for gradients)
-                function mixHex(hex, withHex, t) {
-                    const a = parseInt(hex.slice(1), 16);
-                    const b = parseInt(withHex.slice(1), 16);
-                    const ar = (a >> 16) & 0xff,
-                        ag = (a >> 8) & 0xff,
-                        ab = a & 0xff;
-                    const br = (b >> 16) & 0xff,
-                        bg = (b >> 8) & 0xff,
-                        bb = b & 0xff;
-                    const r = Math.round(ar + (br - ar) * t);
-                    const g = Math.round(ag + (bg - ag) * t);
-                    const bl = Math.round(ab + (bb - ab) * t);
-                    return (
-                        "#" +
-                        ((1 << 24) | (r << 16) | (g << 8) | bl)
-                            .toString(16)
-                            .slice(1)
-                    );
-                }
                 function applyAccentColor() {
                     const r = document.documentElement;
                     r.style.setProperty("--accent", accentColor);
@@ -4801,33 +4308,11 @@
                 }
 
                 function srsToday() {
-                    const now = new Date();
-                    // Subtract dayOffsetHours so e.g. 2am still counts as previous day
-                    const shifted = new Date(
-                        now.getTime() - dayOffsetHours * 3600000,
-                    );
-                    const y = shifted.getFullYear();
-                    const m = String(shifted.getMonth() + 1).padStart(2, "0");
-                    const d = String(shifted.getDate()).padStart(2, "0");
-                    return `${y}-${m}-${d}`;
+                    return _srsToday(dayOffsetHours);
                 }
 
                 function srsDaysFromNow(n) {
-                    const now = new Date();
-                    const shifted = new Date(
-                        now.getTime() - dayOffsetHours * 3600000,
-                    );
-                    shifted.setDate(shifted.getDate() + n);
-                    const y = shifted.getFullYear();
-                    const m = String(shifted.getMonth() + 1).padStart(2, "0");
-                    const d = String(shifted.getDate()).padStart(2, "0");
-                    return `${y}-${m}-${d}`;
-                }
-
-                function srsFormatDate(isoDate) {
-                    if (!isoDate) return "";
-                    const [y, m, d] = isoDate.split("-");
-                    return `${d}-${m}-${y}`;
+                    return _srsDaysFromNow(n, dayOffsetHours);
                 }
 
                 function srsIsDue(pos) {
@@ -4957,44 +4442,19 @@
                 }
 
                 function rescheduleBlockFromSeverity(bn, bd) {
-                    const ratings = _blockRatings[bn] || {};
-                    const chunkCount = blockChunkCount(bn);
-                    let totalPoints = 0;
-                    for (const posStr in ratings) {
-                        const r = ratings[posStr];
-                        if (r === 1) totalPoints += SEV_W_AGAIN;
-                        else if (r === 2) totalPoints += SEV_W_HARD;
-                    }
-                    const severity = Math.min(1, totalPoints / (2 * chunkCount));
-                    const isFirst = bd.reviews === 0;
-                    const isAgain = severity >= SEV_THRESH_HARD;
-                    if (isAgain) {
-                        bd.interval = 1;
-                        bd.easeFactor = Math.max(1.3, bd.easeFactor - 0.2);
-                    } else if (severity >= SEV_THRESH_GOOD) {
-                        bd.interval = isFirst ? 1 : Math.max(1, Math.round(bd.interval * 1.2));
-                        bd.easeFactor = Math.max(1.3, bd.easeFactor - 0.15);
-                    } else if (severity > SEV_THRESH_EASY) {
-                        bd.interval = isFirst ? 1 : Math.max(1, Math.round(bd.interval * bd.easeFactor));
-                    } else {
-                        bd.interval = isFirst ? 1 : Math.max(1, Math.round(bd.interval * bd.easeFactor * 1.3));
-                        bd.easeFactor = Math.min(4.0, bd.easeFactor + 0.15);
-                    }
-                    // Again always sends the block straight back to today's
-                    // checklist (like Anki's "relearning" queue) — not just
-                    // on the block's first-ever review. Previously this only
-                    // applied when isFirst was true, so an Again rating on a
-                    // later review instead scheduled it for tomorrow via the
-                    // normal interval — same toast text ("Again"), very
-                    // different (and surprising) result: the block silently
-                    // left today's checklist instead of staying in it.
-                    bd.dueDate = isAgain ? srsToday() : srsDaysFromNow(bd.interval);
-                    bd.reviews++;
+                    const { nextBlock, ratingLabel } = computeBlockSeverityReschedule(
+                        bd,
+                        _blockRatings[bn] || {},
+                        blockChunkCount(bn),
+                        srsToday(),
+                        srsDaysFromNow,
+                    );
+                    Object.assign(bd, nextBlock);
                     blockProgress[bn] = 0;
                     delete _blockRatings[bn];
                     syncBlockDueDates();
                     saveSettings();
-                    showToast(`Block ${bn + 1} review complete: ${severity >= SEV_THRESH_HARD ? "Again" : severity >= SEV_THRESH_GOOD ? "Hard" : severity > SEV_THRESH_EASY ? "Good" : "Easy"}`);
+                    showToast(`Block ${bn + 1} review complete: ${ratingLabel}`);
                 }
 
 
@@ -5103,10 +4563,10 @@
 
                     if (shouldCountNew && card.reviews === 0)
                         srsNewSeenToday++;
-                    card.reviews++;
 
                     const _posBlock = blockForPos(pos);
                     if (inReviewState && studyBlockData[_posBlock]) {
+                        card.reviews++;
                         if (rating === 1) card.lapses++;
                         if (!_blockRatings[_posBlock]) _blockRatings[_posBlock] = {};
                         if (_blockRatings[_posBlock][pos] === undefined) {
@@ -5116,173 +4576,29 @@
                         return shouldCountDaily;
                     }
 
-                    if (inReviewState) {
-                        // ── Graduated card: SM-2 ──
-                        if (rating === 1) {
-                            // Again — lapse back into relearning
-                            card.lapses++;
-                            card.easeFactor = Math.max(
-                                1.3,
-                                card.easeFactor - 0.2,
-                            );
-                            card.interval = 0;
-                            card.step = 0; // start relearning steps
-                            card.dueDate = srsToday(); // show again in this session
-                        } else if (rating === 2) {
-                            // Hard
-                            card.interval = Math.max(
-                                1,
-                                Math.round(card.interval * 1.2),
-                            );
-                            card.easeFactor = Math.max(
-                                1.3,
-                                card.easeFactor - 0.15,
-                            );
-                            card.dueDate = srsDaysFromNow(card.interval);
-                        } else if (rating === 3) {
-                            // Good
-                            card.interval = Math.max(
-                                1,
-                                Math.round(card.interval * card.easeFactor),
-                            );
-                            card.dueDate = srsDaysFromNow(card.interval);
-                        } else {
-                            // Easy
-                            card.interval = Math.round(
-                                card.interval * card.easeFactor * 1.3,
-                            );
-                            card.easeFactor = Math.min(
-                                4.0,
-                                card.easeFactor + 0.15,
-                            );
-                            card.dueDate = srsDaysFromNow(
-                                Math.max(1, card.interval),
-                            );
-                        }
-                    } else {
-                        // ── Learning card: stay in learning state until the
-                        // block is finalized via rescheduleBlockFromSeverity
-                        // (which calls syncBlockDueDates). interval stays 0
-                        // so the cell appears empty in pi coverage.
-                        if (rating === 1) {
-                            card.lapses++;
-                            card.easeFactor = Math.max(
-                                1.3,
-                                card.easeFactor - 0.2,
-                            );
-                            card.step = 0;
-                            card.interval = 0;
-                            card.dueDate = srsToday();
-                        } else {
-                            card.step = 0;
-                            card.interval = 0;
-                            card.dueDate = srsToday();
-                        }
-                    }
-                    // Cap: if this was a review-state card (graduated, interval > 0)
-                    // that was NOT yet due when rated, and the new due date is
-                    // further out than the original, keep the original due date.
-                    // (Anki "review ahead" behavior: reviewing a not-due card
-                    // can shorten or maintain the interval, but never increase
-                    // it.) Overdue and due-today cards always get the new
-                    // due date — keeping the past due date would leave them
-                    // permanently overdue.
-                    if (
-                        card.interval > 0 &&
-                        (card.step === undefined || card.step < 0) &&
-                        card.dueDate > originalDueDate &&
-                        originalDueDate > srsToday()
-                    ) {
-                        card.dueDate = originalDueDate;
-                    }
+                    srsData[pos] = computeSm2CardUpdate(
+                        card,
+                        rating,
+                        srsToday(),
+                        srsDaysFromNow,
+                    );
                     saveSettings();
                     return shouldCountDaily;
                 }
 
-                function srsNextInterval(pos, rating) {
-                    const card = srsData[pos] || {
-                        interval: 0,
-                        easeFactor: 2.5,
-                        reviews: 0,
-                        step: 0,
-                    };
-                    const isReview =
-                        card.interval > 0 &&
-                        (card.step === undefined || card.step < 0);
-                    if (isReview) {
-                        if (rating === 1) return "learn";
-                        if (rating === 2)
-                            return (
-                                Math.max(1, Math.round(card.interval * 1.2)) +
-                                "d"
-                            );
-                        if (rating === 3)
-                            return (
-                                Math.max(
-                                    1,
-                                    Math.round(card.interval * card.easeFactor),
-                                ) + "d"
-                            );
-                        return (
-                            Math.max(
-                                1,
-                                Math.round(
-                                    card.interval * card.easeFactor * 1.3,
-                                ),
-                            ) + "d"
-                        );
-                    }
-                    // Learning card — graduate immediately
-                    if (rating === 1) return "learn";
-                    if (rating === 4) return "4d";
-                    return "1d";
-                }
-
-                // ═══════════════════════════════════════════
-                // SRS REVIEW UI
-                // ═══════════════════════════════════════════
-
-                // Per-day session tracking — prevents re-adding new cards on re-open
-                let srsNewSeenToday = 0; // how many new cards shown so far today
+                // Per-day session tracking
+                let srsNewSeenToday = 0;
                 function srsGetSettings() {
                     return {
-                        newPerDay:
-                            parseInt(
-                                document.getElementById("srsNewPerDay")?.value,
-                            ) || 20,
-                        maxReviews:
-                            parseInt(
-                                document.getElementById("srsMaxReviews")?.value,
-                            ) || 200,
-                        insertionOrder:
-                            document.getElementById("srsInsertionOrder")
-                                ?.value || "sequential",
-                        newReviewOrder:
-                            document.getElementById("srsNewReviewOrder")
-                                ?.value || "mix",
-                        reviewSortOrder:
-                            document.getElementById("srsReviewSortOrder")
-                                ?.value || "due-random",
+                        newPerDay: 20,
+                        maxReviews: 200,
+                        insertionOrder: "sequential",
+                        newReviewOrder: "mix",
+                        reviewSortOrder: "due-random",
                     };
                 }
                 function srsUpdateBadge() {
-                    const n = srsDueCount();
-                    const badge = document.getElementById("srsDueBadge");
-                    if (badge) {
-                        badge.textContent = n;
-                        badge.style.display = n > 0 ? "inline" : "none";
-                    }
-                }
-
-                // Wire SRS add: when user types past a group in normal mode, auto-add to SRS deck
-                function srsAutoAddFromTyping(absPos) {
-                    const mode = getModeForPos(absPos + 1);
-                    const gSize = getGroupSizeForMode(mode);
-                    const groupStart = snapToGroupStart(absPos);
-                    // Only add complete groups
-                    if (groupStart + gSize <= absPos + 1) {
-                        srsAddCard(groupStart);
-                    }
+                    // Legacy SRS modal removed; study-block checklist replaces it.
                 }
 
                 // --- Everest Mode ---
@@ -5936,7 +5252,6 @@
                     wireSettingsPaoTa("actionList", (m) => (actionList = m));
                     wireSettingsPaoTa("objectList", (m) => (objectList = m));
                     imagesListDiv = document.getElementById("imagesList");
-                    srsModal = document.getElementById("srsModal");
                     practiceSeekImg =
                         document.getElementById("practiceSeekImg");
                     practiceSeekPos =
@@ -6019,7 +5334,7 @@
                                     // Small delay so the click fires first, then refocus
                                     if (
                                         btn.closest(
-                                            "#settingsModal, #practiceModal, #imagesModal, #srsModal, #everestModal, #statsModal",
+                                            "#settingsModal, #practiceModal, #imagesModal, #everestModal, #statsModal",
                                         )
                                     )
                                         return;
@@ -6129,6 +5444,16 @@
                         imagesModal.style.display = "block";
                         displayList(true);
                     };
+
+                    // Weak spots filter in List modal
+                    const weakSpotsFilterBtn =
+                        document.getElementById("weakSpotsFilterBtn");
+                    if (weakSpotsFilterBtn) {
+                        weakSpotsFilterBtn.onclick = () => {
+                            listWeakSpotsOnly = !listWeakSpotsOnly;
+                            displayList(false);
+                        };
+                    }
 
                     // Everest
                     const everestModal =
@@ -7444,7 +6769,6 @@
                             const anyModalOpen = [
                                 settingsModal,
                                 imagesModal,
-                                srsModal,
                                 everestModal,
                                 statsModalEl,
                             ].some((m) => m && m.style.display === "block");
@@ -7470,24 +6794,6 @@
                                             statsRefreshDisplay();
                                         }
                                     }
-                                    return;
-                                }
-                            }
-
-                            // Review hotkey toggle: R closes SRS modal if it's open
-                            if (
-                                !anyModalOpen ||
-                                false
-                            ) {
-                                if (
-                                    e.key.toUpperCase() === reviewHotkey &&
-                                    false
-                                ) {
-                                    e.preventDefault();
-                                    if (_srsCountdownTimer)
-                                        clearInterval(_srsCountdownTimer);
-                                    srsModal.style.display = "none";
-                                    piInput.focus();
                                     return;
                                 }
                             }
@@ -7875,7 +7181,7 @@
                     _updateLoadMediaLabel();
 
                     // First-run installer
-                    if (localStorage.getItem("piPaoOnboarded") !== "1") {
+                    if (_storage.getItem("piPaoOnboarded") !== "1") {
                         openInstaller(0);
                     }
                 }
@@ -7920,7 +7226,7 @@
                     // One-shot: any close (Done / Skip / ✕) marks the installer
                     // as done so it doesn't auto-open on subsequent visits.
                     // The user can re-open it via Settings → Run setup wizard.
-                    localStorage.setItem("piPaoOnboarded", "1");
+                    _storage.setItem("piPaoOnboarded", "1");
                 }
 
                 function renderInstallerStep() {
@@ -8784,5 +8090,9 @@
                     setTimeout(bind, 0);
                 })();
 
-                document.addEventListener("DOMContentLoaded", init);
+                if (document.readyState === "loading") {
+                    document.addEventListener("DOMContentLoaded", init);
+                } else {
+                    init();
+                }
             })();

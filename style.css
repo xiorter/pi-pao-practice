@@ -198,13 +198,6 @@
 }
 
 /* --- Dark mode: SRS cards --- */
-.dark-mode
-.dark-mode
-
-
-
-
-
 .dark-mode .mistake-action-btn {
     background: var(--modal-bg-subtle);
     border-color: var(--modal-border);
@@ -552,6 +545,27 @@ input[type="text"]#piInput:focus {
     border-color: var(--modal-border);
     color: var(--modal-text-color);
 }
+.action-button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+.lapse-badge {
+    min-width: 24px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(248, 113, 113, 0.18);
+    color: #dc2626;
+    font-family: monospace;
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-align: center;
+    flex-shrink: 0;
+}
+.dark-mode .lapse-badge {
+    background: rgba(248, 113, 113, 0.25);
+    color: #fca5a5;
+}
 
 #position {
     font-size: 1rem;
@@ -677,6 +691,10 @@ input[type="text"]#piInput:focus {
     cursor: pointer;
     line-height: 1;
     z-index: 5;
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
 }
 .back-arrow {
     position: absolute;
@@ -688,6 +706,44 @@ input[type="text"]#piInput:focus {
     cursor: pointer;
     line-height: 1;
     z-index: 5;
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+}
+.close:focus-visible,
+.back-arrow:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.toast-container {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    z-index: 99999;
+    pointer-events: none;
+}
+
+.img-popup-digits {
+    text-align: center;
+    font-family: monospace;
+    font-size: 0.85rem;
+    color: var(--modal-text-muted);
+    letter-spacing: 2px;
+    margin-top: 2px;
+}
+
+.control-row {
+    display: flex;
+    gap: 15px;
+    justify-content: center;
 }
 
 /* --- Settings --- */
@@ -709,15 +765,15 @@ input[type="text"]#piInput:focus {
     margin-top: 6px;
 }
 .hotkey-group {
-    background: var(--stats-bg-subtle);
-    border: 1px solid var(--stats-border);
+    background: var(--modal-bg-subtle);
+    border: 1px solid var(--modal-border-subtle);
     border-radius: 6px;
     padding: 8px 10px;
 }
 .hotkey-group-title {
     font-size: 0.7rem;
     font-weight: 700;
-    color: var(--stats-text-faint);
+    color: var(--modal-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     margin-bottom: 6px;
@@ -731,7 +787,7 @@ input[type="text"]#piInput:focus {
 }
 .hotkey-row span {
     font-size: 0.8rem;
-    color: var(--stats-text-muted);
+    color: var(--modal-text-muted-2);
     text-align: left;
 }
 .hotkey-input {
@@ -742,10 +798,10 @@ input[type="text"]#piInput:focus {
     text-align: center;
     font-size: 0.9rem;
     font-weight: bold;
-    border: 1px solid var(--stats-border);
+    border: 1px solid var(--modal-border);
     border-radius: 5px;
-    background: var(--stats-bg);
-    color: var(--stats-text);
+    background: var(--modal-input-bg);
+    color: var(--modal-text-color);
     padding: 0;
     box-sizing: border-box;
     justify-self: end;
